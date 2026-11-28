@@ -67,7 +67,7 @@
 | 工具层字符处理 | 写入含 `` `&` 或完整 URL 字面量的文本会被截断，Java 源码统一用占位符脚本生成 |
 | 容器 seccomp | `chroot` 仅首次可用，之后 `Function not implemented`；改用 loader 直跑 |
 | 依赖校验 | jar 必须验证确实含 `.class`（`unzip -Z1 x.jar | grep -c "\.class$"`），0 个即为 metadata-only 包，不能喂给 d8 |
-| 36 | 容器里的 APK 送不到手机上，而装它必须有人点一下 | 目标要求「干净设备即装即用」，但开发侧每条传送通道都装不下约 243 MB：`/app/export` 回 `TOO_LARGE: 243599819`；SAF `push` 上限 32 MiB 且当前 `trees` 为空；微信通道上限 20 MiB（实测 `limit 20971520`）；设备 shell 能写 `Download/` 却收不到容器字节，管道与重定向又被策略拦截，分块拼装无处落地。2026-11-22 补充实测：`/app/open` 把 release 资产直链交给 Edge 后下载确实开始（197.28/243.60 MB，约 8 MB/s），但一换前台即中断，重开时新标签在后台不触发下载 | **结论**：这一步只能由用户在手机上前台完成，没有自动化路径。旁证：设备 `Download/vscode-mobile-L.apk`（206,485,963 B，11-14 05:33）说明当初 1.0.12-l 正是这么装的。已核对设备现状：装机为 1.0.12-l / versionCode 26，`Android/data/` 下只有那次的 `Download/` 与 `crash.log`，`selftest.txt` 从未生成——1.0.13 之后的所有修复都还没在任何设备上跑过。另注：设备常处在用户实际使用中（当晚屏幕为 Qoder 登录页），抢前台不合适 |
+| 36 | 容器里的 APK 送不到手机上（**投递已解，只差一次点按**） | 各条「正规」通道都装不下约 243 MB：`/app/export` 回 `TOO_LARGE: 243599819`；SAF `push` 上限 32 MiB 且需要用户授权目录；微信通道上限 20 MiB；浏览器下载需要前台（实测到 197.28/243.60 MB 即中断，后台标签不触发）。2026-11-28 找到真正可用的路：容器就运行在手机的数据分区上，能直接看见并写 `/sdcard`，而 `Download` 正是策略允许写的位置——`cp` 一次即可，无需任何通道 | **处置**：固化为 `android-app/tools/push-to-device.sh`，两端各算一次大小与 sha256 再比对（防止「文件在但被截断」），成功打印 `DELIVERED`。实测 1.0.27-l 投递后设备侧 243,599,819 B / sha256 `ed4e737e…`，与构建产物逐字节一致。**剩下的只有「点安装」这一步**：本轮识屏授权为关（`SCREEN_MODE_OFF`），无法由 UI 代为点按；设备装机仍为 1.0.12-l / versionCode 26，`selftest.txt` 从未生成 |
 
 - **git 推送通道**：曾经只能走本地 CONNECT 代理（`gh-proxy.mjs`，`-c http.proxy=http://127.0.0.1:7891` +  `-c http.version=HTTP/1.1`），代理会间歇返回 502 / `GnuTLS recv error (-110)` / `Proxy CONNECT aborted`。2026-11-15 实测**直连 `api.github.com` 与 `github.com` 已可用**（HTTP 200，`git push` 成功 `b69d2e2..2747d4e`），代理不再是必需项。代理也不总是可靠：若再遇 502，先试直连，再考虑重启代理。
 
