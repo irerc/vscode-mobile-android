@@ -30,6 +30,7 @@ import android.widget.TextView;
 import java.net.InetAddress;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import android.widget.Toast;
 
 import org.mozilla.geckoview.GeckoResult;
@@ -501,6 +502,28 @@ public class MainActivity extends Activity {
                     GeckoSession s, GeckoSession.PromptDelegate.FilePrompt prompt) {
                 return requestFileChoice(prompt);
             }
+
+            // window.alert, window.prompt and HTTP basic auth. All three default to
+            // "dismiss immediately", which means a page that asks something gets an
+            // empty answer and carries on as if the user had refused - invisible to
+            // the user, and impossible to tell apart from a broken button.
+            @Override
+            public GeckoResult<GeckoSession.PromptDelegate.PromptResponse> onAlertPrompt(
+                    GeckoSession s, GeckoSession.PromptDelegate.AlertPrompt prompt) {
+                return showAlertPrompt(prompt);
+            }
+
+            @Override
+            public GeckoResult<GeckoSession.PromptDelegate.PromptResponse> onTextPrompt(
+                    GeckoSession s, GeckoSession.PromptDelegate.TextPrompt prompt) {
+                return showTextPrompt(prompt);
+            }
+
+            @Override
+            public GeckoResult<GeckoSession.PromptDelegate.PromptResponse> onAuthPrompt(
+                    GeckoSession s, GeckoSession.PromptDelegate.AuthPrompt prompt) {
+                return showAuthPrompt(prompt);
+            }
         });
         session.setContentDelegate(new GeckoSession.ContentDelegate() {
             @Override
@@ -719,6 +742,156 @@ public class MainActivity extends Activity {
             Log.w(TAG, "no activity for file prompt: " + t);
             finishFilePrompt(null);
         }
+        return reply;
+    }
+
+    /** Title used by the three prompt dialogs; keeps the Chinese in one place. */
+    private static final String PROMPT_TITLE = "\u9875\u9762\u63d0\u793a";
+
+    /**
+     * Give the guest a Linux environment, not the inherited Android one. The
+     * policy lives in GuestEnv so it can be checked on a JVM; see that class for
+     * why the Android variables have to go (pip dies otherwise).
+     */
+    private void prepareGuestEnv(ProcessBuilder pb, File tmp, String nativeDir) {
+        GuestEnv.apply(pb.environment(), tmp.getAbsolutePath(), nativeDir);
+    }
+
+    private void onUiThread(Runnable r) {
+        if (isFinishing()) {
+            return;
+        }
+        runOnUiThread(r);
+    }
+
+    private GeckoResult<GeckoSession.PromptDelegate.PromptResponse> showAlertPrompt(
+            final GeckoSession.PromptDelegate.AlertPrompt prompt) {
+        final GeckoResult<GeckoSession.PromptDelegate.PromptResponse> reply = new GeckoResult<>();
+        onUiThread(new Runnable() {
+            @Override
+            public void run() {
+                try {
+                    new AlertDialog.Builder(MainActivity.this)
+                            .setTitle(PROMPT_TITLE)
+                            .setMessage(prompt.message)
+                            .setPositiveButton("OK", new DialogInterface.OnClickListener() {
+                                public void onClick(DialogInterface d, int w) {
+                                    reply.complete(prompt.dismiss());
+                                }
+                            })
+                            .setOnCancelListener(new DialogInterface.OnCancelListener() {
+                                public void onCancel(DialogInterface d) {
+                                    reply.complete(prompt.dismiss());
+                                }
+                            })
+                            .show();
+                } catch (Throwable t) {
+                    Log.w(TAG, "alert prompt failed", t);
+                    reply.complete(prompt.dismiss());
+                }
+            }
+        });
+        return reply;
+    }
+
+    private GeckoResult<GeckoSession.PromptDelegate.PromptResponse> showTextPrompt(
+            final GeckoSession.PromptDelegate.TextPrompt prompt) {
+        final GeckoResult<GeckoSession.PromptDelegate.PromptResponse> reply = new GeckoResult<>();
+        onUiThread(new Runnable() {
+            @Override
+            public void run() {
+                try {
+                    final EditText input = new EditText(MainActivity.this);
+                    input.setSingleLine(true);
+                    if (prompt.defaultValue != null) {
+                        input.setText(prompt.defaultValue);
+                        input.setSelection(input.getText().length());
+                    }
+                    new AlertDialog.Builder(MainActivity.this)
+                            .setTitle(PROMPT_TITLE)
+                            .setMessage(prompt.message)
+                            .setView(input)
+                            .setPositiveButton("OK", new DialogInterface.OnClickListener() {
+                                public void onClick(DialogInterface d, int w) {
+                                    reply.complete(prompt.confirm(input.getText().toString()));
+                                }
+                            })
+                            .setNegativeButton("\u53d6\u6d88", new DialogInterface.OnClickListener() {
+                                public void onClick(DialogInterface d, int w) {
+                                    reply.complete(prompt.dismiss());
+                                }
+                            })
+                            .setOnCancelListener(new DialogInterface.OnCancelListener() {
+                                public void onCancel(DialogInterface d) {
+                                    reply.complete(prompt.dismiss());
+                                }
+                            })
+                            .show();
+                } catch (Throwable t) {
+                    Log.w(TAG, "text prompt failed", t);
+                    reply.complete(prompt.dismiss());
+                }
+            }
+        });
+        return reply;
+    }
+
+    private GeckoResult<GeckoSession.PromptDelegate.PromptResponse> showAuthPrompt(
+            final GeckoSession.PromptDelegate.AuthPrompt prompt) {
+        final GeckoResult<GeckoSession.PromptDelegate.PromptResponse> reply = new GeckoResult<>();
+        onUiThread(new Runnable() {
+            @Override
+            public void run() {
+                try {
+                    LinearLayout box = new LinearLayout(MainActivity.this);
+                    box.setOrientation(LinearLayout.VERTICAL);
+                    int pad = (int) (16 * getResources().getDisplayMetrics().density);
+                    box.setPadding(pad, pad, pad, pad);
+                    final EditText user = new EditText(MainActivity.this);
+                    user.setSingleLine(true);
+                    user.setHint("\u7528\u6237\u540d");
+                    final String known = prompt.authOptions == null ? null : prompt.authOptions.username;
+                    if (known != null) {
+                        user.setText(known);
+                    }
+                    final EditText pass = new EditText(MainActivity.this);
+                    pass.setSingleLine(true);
+                    pass.setHint("\u5bc6\u7801");
+                    pass.setInputType(android.text.InputType.TYPE_CLASS_TEXT
+                            | android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD);
+                    box.addView(user);
+                    box.addView(pass);
+                    String host = prompt.authOptions == null ? "" : prompt.authOptions.uri;
+                    String head = host == null || host.length() == 0
+                            ? PROMPT_TITLE
+                            : PROMPT_TITLE + " - " + host;
+                    new AlertDialog.Builder(MainActivity.this)
+                            .setTitle(head)
+                            .setMessage(prompt.message)
+                            .setView(box)
+                            .setPositiveButton("OK", new DialogInterface.OnClickListener() {
+                                public void onClick(DialogInterface d, int w) {
+                                    reply.complete(prompt.confirm(
+                                            user.getText().toString(), pass.getText().toString()));
+                                }
+                            })
+                            .setNegativeButton("\u53d6\u6d88", new DialogInterface.OnClickListener() {
+                                public void onClick(DialogInterface d, int w) {
+                                    reply.complete(prompt.dismiss());
+                                }
+                            })
+                            .setOnCancelListener(new DialogInterface.OnCancelListener() {
+                                public void onCancel(DialogInterface d) {
+                                    reply.complete(prompt.dismiss());
+                                }
+                            })
+                            .show();
+                } catch (Throwable t) {
+                    Log.w(TAG, "auth prompt failed", t);
+                    reply.complete(prompt.dismiss());
+                }
+            }
+        });
         return reply;
     }
 
@@ -970,13 +1143,7 @@ public class MainActivity extends Activity {
             ProcessBuilder pb = new ProcessBuilder(cmd);
             pb.redirectErrorStream(true);
             pb.directory(getFilesDir());
-            pb.environment().put("PROOT_TMP_DIR", tmp.getAbsolutePath());
-            pb.environment().put("PROOT_LOADER", nativeDir + "/libprootloader.so");
-            pb.environment().put("LD_LIBRARY_PATH", nativeDir);
-            pb.environment().put("PROOT_NO_SECCOMP", "1");
-            pb.environment().put("HOME", "/root");
-            pb.environment().put("TMPDIR", "/tmp");
-            pb.environment().put("LANG", "C.UTF-8");
+            prepareGuestEnv(pb, tmp, nativeDir);
             p = pb.start();
             final Process proc = p;
             final StringBuilder out = new StringBuilder();
@@ -1614,13 +1781,7 @@ public class MainActivity extends Activity {
             ProcessBuilder pb = new ProcessBuilder(cmd);
             pb.redirectErrorStream(true);
             pb.directory(getFilesDir());
-            pb.environment().put("PROOT_TMP_DIR", tmp.getAbsolutePath());
-            pb.environment().put("PROOT_LOADER", nativeDir + "/libprootloader.so");
-            pb.environment().put("LD_LIBRARY_PATH", nativeDir);
-            pb.environment().put("PROOT_NO_SECCOMP", "1");
-            pb.environment().put("HOME", "/root");
-            pb.environment().put("TMPDIR", "/tmp");
-            pb.environment().put("LANG", "C.UTF-8");
+            prepareGuestEnv(pb, tmp, nativeDir);
             Process p = pb.start();
             pump(p);
             return p;

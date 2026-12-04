@@ -136,9 +136,15 @@ if [ -x "$W/h/usr/bin/python3" ]; then
     3.10.*) ok "guest python3 runs from the extracted tree ($pv)" ;;
     *) bad "guest python3 did not run ($(echo "$pv" | head -c 70))" ;;
   esac
-  mv="$(cd "$W/h" && timeout 180 ./lib/ld-linux-aarch64.so.1 --library-path ./usr/lib/aarch64-linux-gnu:./lib/aarch64-linux-gnu ./usr/bin/python3 -m pip --version 2>&1 | tail -1)"
+  # The app process is an Android process, so it has ANDROID_DATA=/data and
+  # ANDROID_ROOT=/system in its environment, and those two variables are what
+  # make a Linux python pick platformdirs' Android backend, which fails with
+  # "Cannot find path to android app folder" because jnius is absent. The app
+  # now strips them before launching the guest, so run pip exactly that way -
+  # with the pair removed - which is what the device will see.
+  mv="$(cd "$W/h" && timeout 180 env -u ANDROID_DATA -u ANDROID_ROOT ./lib/ld-linux-aarch64.so.1 --library-path ./usr/lib/aarch64-linux-gnu:./lib/aarch64-linux-gnu ./usr/bin/python3 -m pip --version 2>&1 | tail -1)"
   case "$mv" in
-    pip*) ok "guest pip is importable" ;;
+    pip*) ok "guest pip is importable (with the Android env pair stripped)" ;;
     *) bad "guest pip is not importable ($(echo "$mv" | head -c 70))" ;;
   esac
 else

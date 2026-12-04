@@ -109,6 +109,9 @@ bash android-app/tools/test_extract.sh android-app
 # 三套离线验证一条命令全跑（下载逻辑 / 载荷解包与 ELF 闭包 / 成品 APK），
 # 全绿时打印 ALL_TESTS_OK；1.0.26-l 起可用
 bash android-app/tools/test_all.sh dist/vscode-mobile-L.apk
+# 检查 guest 环境策略（哪些安卓变量不能进 Linux 用户态）
+bash android-app/tools/test_guestenv.sh android-app
+
 # 把成品 APK 投递到手机 Download 并在设备侧复算 sha256（无需任何传输通道）
 bash android-app/tools/push-to-device.sh dist/vscode-mobile-L.apk vscode-mobile-1.0.27-l.apk
 # 只跑下载命名与去重逻辑（JVM，无需设备）
