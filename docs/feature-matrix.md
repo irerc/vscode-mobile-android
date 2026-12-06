@@ -108,6 +108,7 @@
 
 | 功能 | 状态 | 说明 |
 |---|---|---|
+| 崩溃与自检的取证 | 1.0.30-l 起可用（此前取证依赖 shell） | 同一份日志镜像到公共 `Download/vscode-mobile-selftest.txt`（覆盖）与 `vscode-mobile-crash.txt`（追加，512 KB 上限），无存储权限时静默跳过 |
 | Python / pip（扩展装依赖） | 1.0.29-l 起可用（此前设备上必失败） | 安卓应用进程的 `ANDROID_DATA`/`ANDROID_ROOT` 会让 Python 的 platformdirs 选中安卓后端并因缺 jnius 抛 `Cannot find path to android app folder`；现在启动 guest 前统一剔除这批变量并设 Linux `PATH`。策略在纯类 `GuestEnv`，`tools/test_guestenv.sh` 17 条 JVM 断言 |
 | 打开手机存储里的项目 | 受限 | 需通过应用私有目录或已授权目录，`Android/data` 不可读写 |
 | 从系统文件管理器「用 VS Code 打开」 | 可用 | 已注册 VIEW intent |

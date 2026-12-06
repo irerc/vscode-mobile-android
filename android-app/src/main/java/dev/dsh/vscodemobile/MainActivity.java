@@ -263,6 +263,37 @@ public class MainActivity extends Activity {
             }
         } catch (Throwable ignored) {
         }
+        mirrorLog("vscode-mobile-crash.txt", text, true);
+    }
+
+    /**
+     * Write a copy of a log to the public Download folder as well, so a user whose
+     * device has no shell channel can still hand me the file: the app's own
+     * external files dir sits under Android/data, which file managers cannot reach
+     * on Android 11+.
+     */
+    private void mirrorLog(String name, String text, boolean append) {
+        try {
+            File dir = downloadDir();
+            if (dir == null) {
+                return;
+            }
+            File out = new File(dir, name);
+            if (append && out.length() > 512 * 1024) {
+                out.delete();
+            }
+            FileOutputStream fo = new FileOutputStream(out, append);
+            try {
+                fo.write(text.getBytes("UTF-8"));
+                fo.flush();
+            } finally {
+                try {
+                    fo.close();
+                } catch (Throwable ignored) {
+                }
+            }
+        } catch (Throwable ignored) {
+        }
     }
 
     private SharedPreferences prefs() {
@@ -1262,6 +1293,7 @@ public class MainActivity extends Activity {
                         }
                     }
                 }
+                mirrorLog("vscode-mobile-selftest.txt", report, false);
                 try {
                     done.createNewFile();
                 } catch (Throwable ignored) {
