@@ -1541,6 +1541,23 @@ public class MainActivity extends Activity {
         if (rootMarker.isFile() && markerMatches(codeMarker, stamp) && proot.isFile()) {
             return true;
         }
+        // A first launch unpacks about 1.6 GB. On a phone that is nearly full the
+        // failure mode was an ENOSPC in the middle of the extract, which reads as a
+        // splash that never finishes. Ask the filesystem first, and ask before the
+        // wipe below, so a working install is not destroyed to make room for an
+        // extract that cannot finish anyway.
+        long usable = files.getUsableSpace();
+        if (usable < 2500L * 1024 * 1024) {
+            String msg = "\u89e3\u5305\u9700\u8981\u7ea6 1.6 GB \u53ef\u7528\u7a7a\u95f4\uff0c"
+                    + "\u5f53\u524d\u53ea\u6709 " + (usable / (1024 * 1024))
+                    + " MB\u3002\u8bf7\u5148\u6e05\u7406\u624b\u673a\u7a7a\u95f4\u540e\u91cd\u8bd5\u3002";
+            Log.e(TAG, "ensureRuntime: " + msg);
+            writeLog("FATAL no space: need 2500 MB, have "
+                    + (usable / (1024 * 1024)) + " MB\n");
+            runtimeError = msg;
+            uiError(msg);
+            return false;
+        }
         try {
             // A failed earlier attempt (or a build whose extractor aborted) leaves a
             // half written tree behind. Reusing it is what made the extractor trip
