@@ -96,6 +96,17 @@ for k in \
 done
 
 # 6. app classes and self-test hooks ----------------------------------------
+# Overriding a delegate callback is invisible in the class list - the default
+# implementation answers "dismissed" and the page silently gets "no" - so assert the
+# method names are really in the dex. window.confirm was the last one missing.
+for k in "onButtonPrompt" "onAuthPrompt" "onTextPrompt" "onAlertPrompt" ; do
+  if cat $DEXES | strings -a | grep -q -- "$k"; then
+    ok "dex overrides $k"
+  else
+    bad "dex does not override $k"
+  fi
+done
+
 for k in "SELFTEST" "ok-rootfs" "ok-vscode" ; do
   if cat $DEXES | strings -a | grep -q -- "$k"; then
     ok "dex has marker '$k'"

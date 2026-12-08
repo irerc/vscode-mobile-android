@@ -555,6 +555,15 @@ public class MainActivity extends Activity {
                     GeckoSession s, GeckoSession.PromptDelegate.AuthPrompt prompt) {
                 return showAuthPrompt(prompt);
             }
+
+            // window.confirm. Same default-implementation problem as alert: the
+            // answer is "dismissed", so a page that asks before doing something
+            // destructive reads it as "no" without the user ever seeing a question.
+            @Override
+            public GeckoResult<GeckoSession.PromptDelegate.PromptResponse> onButtonPrompt(
+                    GeckoSession s, GeckoSession.PromptDelegate.ButtonPrompt prompt) {
+                return showConfirmPrompt(prompt);
+            }
         });
         session.setContentDelegate(new GeckoSession.ContentDelegate() {
             @Override
@@ -860,6 +869,44 @@ public class MainActivity extends Activity {
                             .show();
                 } catch (Throwable t) {
                     Log.w(TAG, "text prompt failed", t);
+                    reply.complete(prompt.dismiss());
+                }
+            }
+        });
+        return reply;
+    }
+
+    private GeckoResult<GeckoSession.PromptDelegate.PromptResponse> showConfirmPrompt(
+            final GeckoSession.PromptDelegate.ButtonPrompt prompt) {
+        final GeckoResult<GeckoSession.PromptDelegate.PromptResponse> reply = new GeckoResult<>();
+        onUiThread(new Runnable() {
+            @Override
+            public void run() {
+                try {
+                    new AlertDialog.Builder(MainActivity.this)
+                            .setTitle(PROMPT_TITLE)
+                            .setMessage(prompt.message)
+                            .setPositiveButton("OK", new DialogInterface.OnClickListener() {
+                                public void onClick(DialogInterface d, int w) {
+                                    // confirm(int) stores the raw button index into the
+                                    // response bundle: 0 is the positive button, 1 the
+                                    // negative one.
+                                    reply.complete(prompt.confirm(0));
+                                }
+                            })
+                            .setNegativeButton("\u53d6\u6d88", new DialogInterface.OnClickListener() {
+                                public void onClick(DialogInterface d, int w) {
+                                    reply.complete(prompt.confirm(1));
+                                }
+                            })
+                            .setOnCancelListener(new DialogInterface.OnCancelListener() {
+                                public void onCancel(DialogInterface d) {
+                                    reply.complete(prompt.dismiss());
+                                }
+                            })
+                            .show();
+                } catch (Throwable t) {
+                    Log.w(TAG, "confirm prompt failed", t);
                     reply.complete(prompt.dismiss());
                 }
             }
