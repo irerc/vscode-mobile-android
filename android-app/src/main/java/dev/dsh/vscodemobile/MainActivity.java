@@ -33,6 +33,7 @@ import java.util.List;
 import java.util.Map;
 import android.widget.Toast;
 
+import org.mozilla.geckoview.AllowOrDeny;
 import org.mozilla.geckoview.GeckoResult;
 import org.mozilla.geckoview.GeckoRuntime;
 import org.mozilla.geckoview.GeckoRuntimeSettings;
@@ -483,6 +484,26 @@ public class MainActivity extends Activity {
             public void onCanGoBack(GeckoSession s, boolean value) {
                 canGoBack = value;
             }
+
+            // Links that ask for a new window, and links that leave this app's own
+            // origin, were a dead click: GeckoView has no second GeckoSession to put
+            // them in, and nothing else was listening, so the page simply did nothing.
+            // Hand them to whatever the system has, and deny them in this view.
+            @Override
+            public GeckoResult<GeckoSession> onNewSession(GeckoSession s, String uri) {
+                openExternal(uri);
+                return GeckoResult.fromValue(null);
+            }
+
+            @Override
+            public GeckoResult<AllowOrDeny> onLoadRequest(
+                    GeckoSession s, GeckoSession.NavigationDelegate.LoadRequest request) {
+                if (isSelfUri(request.uri)) {
+                    return GeckoResult.allow();
+                }
+                openExternal(request.uri);
+                return GeckoResult.deny();
+            }
         });
 
         session.setProgressDelegate(new GeckoSession.ProgressDelegate() {
@@ -874,6 +895,49 @@ public class MainActivity extends Activity {
             }
         });
         return reply;
+    }
+
+    // Everything the workbench itself loads comes from this one origin. Anything else
+    // is somebody else's page: the extensions view's "open in browser", a link in a
+    // README, a mailto:. Those belong in the system, not in the editor view.
+    private static boolean isSelfUri(String uri) {
+        if (uri == null) {
+            return true;
+        }
+        if (uri.startsWith("about:") || uri.startsWith("data:") || uri.startsWith("blob:")) {
+            return true;
+        }
+        Uri u = Uri.parse(uri);
+        String scheme = u.getScheme();
+        if (scheme != null) {
+            scheme = scheme.toLowerCase();
+        }
+        if (!"http".equals(scheme) && !"https".equals(scheme)) {
+            return false;
+        }
+        String host = u.getHost();
+        return "127.0.0.1".equals(host) || "localhost".equals(host) || "::1".equals(host);
+    }
+
+    private void openExternal(final String uri) {
+        if (uri == null || uri.length() == 0) {
+            return;
+        }
+        Log.i(TAG, "SELFTEST external link handed to the system: " + uri);
+        onUiThread(new Runnable() {
+            @Override
+            public void run() {
+                try {
+                    Intent i = new Intent(Intent.ACTION_VIEW, Uri.parse(uri));
+                    i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                    startActivity(i);
+                } catch (Throwable t) {
+                    // No browser installed, or a scheme nothing claims. The page still
+                    // gets its denial, so the view does not wander off to a dead URL.
+                    Log.w(TAG, "no handler for " + uri, t);
+                }
+            }
+        });
     }
 
     private GeckoResult<GeckoSession.PromptDelegate.PromptResponse> showConfirmPrompt(

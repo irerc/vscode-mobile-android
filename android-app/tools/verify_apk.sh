@@ -99,7 +99,8 @@ done
 # Overriding a delegate callback is invisible in the class list - the default
 # implementation answers "dismissed" and the page silently gets "no" - so assert the
 # method names are really in the dex. window.confirm was the last one missing.
-for k in "onButtonPrompt" "onAuthPrompt" "onTextPrompt" "onAlertPrompt" ; do
+for k in "onButtonPrompt" "onAuthPrompt" "onTextPrompt" "onAlertPrompt" \
+         "onNewSession" "onLoadRequest" ; do
   if cat $DEXES | strings -a | grep -q -- "$k"; then
     ok "dex overrides $k"
   else

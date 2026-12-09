@@ -72,6 +72,7 @@
 | 38 | 首启若出问题，用户手里没有任何可发送的凭据：`crash.log` 只写应用私有目录与服务的外部目录，前者无 root 读不到，后者在 Android 11+ 文件管理器进不去 | 取证通道一直依赖 shell（root/Shizuku/ADB），而本项目的设备三通道从开始到现在都没连通过，于是「装完发我 selftest.txt」实际上做不到 | 1.0.30-l 起把同一份内容镜像到公共 `Download/`：自检写 `vscode-mobile-selftest.txt`，崩溃日志追加进 `vscode-mobile-crash.txt`（超 512 KB 从头写）；存储权限未授予时静默跳过。离线断言不变（21+17+27+30 全绿），dex 内确认 `mirrorLog` 与两个文件名存在 |
 | 39 | 手机空间不足时首启「卡在启动画面」，用户看不出是空间问题 | 首启要解包约 1.6 GB，但解包前没有可用空间预检；空间不够时失败发生在解包中途（ENOSPC），表现与「服务起不来」无异 | 1.0.30-l→1.0.31-l：解包前先向文件系统要 2500 MB，不足则直接给出「解包需要约 1.6 GB 可用空间，当前只有 N MB」并写进 `Download/vscode-mobile-crash.txt` 与 `crash.log`；该检查放在擦除旧树之前，已能用的安装不会被毁。离线四段仍全绿（21+17+27+30） |
 | 40 | 页面 `window.confirm()` 静默消失，按钮点了没反应 | 未覆盖 `onButtonPrompt`，GeckoView 默认实现把答案定为「已取消」，于是「确定要删除吗」这类调用直接返回「否」，用户连问题都没看见 | 1.0.32-l：弹原生对话框，正文取页面文字，OK 回传正按钮、取消回传负按钮、返回键按「已忽略」回传；回传整数语义取自 `ButtonPrompt.confirm(int)` 字节码（写入 `button` 字段的按钮序号，0 正 / 1 负），非枚举常量；并把四个提示方法名纳入 APK 闸门（校验 30→34 条） |
+| 41 | 页面里的外链点了没反应（「在浏览器中打开」、README 链接、`mailto:`） | 未覆盖 `onNewSession` / `onLoadRequest`，GeckoView 没有第二个 session 可放、也没有别人接手，点击静默无效 | 1.0.33-l：两条路都接住，交系统 `ACTION_VIEW`，并在本视图拒绝对应加载；本站来源（127.0.0.1/localhost）与 `about:`/`data:`/`blob:` 照常放行；无可用浏览器时只记警告、页面仍拿到「已拒绝」；两个方法名纳入 APK 闸门（34→36 条） |
 
 - **git 推送通道**：曾经只能走本地 CONNECT 代理（`gh-proxy.mjs`，`-c http.proxy=http://127.0.0.1:7891` +  `-c http.version=HTTP/1.1`），代理会间歇返回 502 / `GnuTLS recv error (-110)` / `Proxy CONNECT aborted`。2026-11-15 实测**直连 `api.github.com` 与 `github.com` 已可用**（HTTP 200，`git push` 成功 `b69d2e2..2747d4e`），代理不再是必需项。代理也不总是可靠：若再遇 502，先试直连，再考虑重启代理。
 
