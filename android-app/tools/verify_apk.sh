@@ -108,6 +108,14 @@ for k in "onButtonPrompt" "onAuthPrompt" "onTextPrompt" "onAlertPrompt" \
   fi
 done
 
+for k in "Ldev/dsh/vscodemobile/CountingStream" ; do
+  if cat $DEXES | strings -a | grep -q -- "$k"; then
+    ok "dex has $k (unpack progress)"
+  else
+    bad "dex missing $k"
+  fi
+done
+
 for k in "SELFTEST" "ok-rootfs" "ok-vscode" ; do
   if cat $DEXES | strings -a | grep -q -- "$k"; then
     ok "dex has marker '$k'"

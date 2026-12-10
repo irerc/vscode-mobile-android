@@ -44,6 +44,7 @@
 | 网页端选择本地文件（如「从 VSIX 安装」、网页内打开文件） | 1.0.24-l 起可用（1.0.27-l 起不卡 UI） | 此前没有 `PromptDelegate`，GeckoView 直接把请求丢掉，按钮点了没反应。现在转成 Android 文档选择器，支持单选/多选，取消与无选择器都按 dismiss 回填，页面不会卡在等待。1.0.27-l 把 `confirm()` 移出主线程——它在调用线程把文件读进请求，百 MB 的扩展包会冻住界面 |
 | 网页端 `window.alert` / `window.prompt()` / `window.confirm()` / HTTP 基本认证 | 1.0.29-l 起可用 | 三条此前都是默认实现，等于立刻回答「用户拒绝」，页面看不出反应。现在弹原生对话框：alert 只回确认，prompt 带默认值与取消，认证框带用户名/密码（密码框掩码），确认与取消都把结果回给网页 |
 | 页面内外部链接 / `mailto:` / 新窗口 | 1.0.33-l 起可用 | 交给系统浏览器（`ACTION_VIEW`），本视图拒绝该次加载；本站来源与 `about:`/`data:`/`blob:` 放行；APK 闸门断言两个方法名 |
+| 首启解包进度 | 1.0.34-l 起可见 | 状态行每 64 MB 显示「已读 N MB」，同一数字进 logcat；限流逻辑有 JVM 断言 |
 | 网页端 `window.confirm()` | 1.0.32-l 起可用 | 原生对话框：OK 为正、取消为负、返回键为忽略；APK 闸门断言四个提示方法名都在 dex 里 |
 | 网页端下载（导出配置、下载扩展包等） | 1.0.24-l 起可用（1.0.26-l 起命名逻辑有实测） | 此前没有 `ContentDelegate.onExternalResponse`，响应被静默丢弃。现在流式写入 `Download/`（不可写则退到应用外部目录，再退到内部目录），文件名优先取 `Content-Disposition`，重名自动追加 `-2`，完成与失败都有 Toast。命名与去重逻辑抽到 `Downloads` 类，由 `tools/test_downloads.sh` 在 JVM 上跑 21 条断言 |
 

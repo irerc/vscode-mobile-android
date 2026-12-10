@@ -197,4 +197,115 @@ java -cp "$W/out2:$PLATFORM" dev.dsh.vscodemobile.Wipe "$W/w" || bad "wipe threw
 [ -e "$W/w" ] && bad "wipe left the tree in place" || ok "wipe removed a tree with symlink loop"
 [ -d /etc ] && ok "/etc survived wipe (no symlink follow)" || bad "/etc disappeared: wipe followed a symlink"
 
+# 4. CountingStream: the progress numbers shown during the first unpack ---------
+# A wrong count here means the status line lies about progress, which is the exact
+# thing that makes a slow unpack look like a hang.
+CS="$APP/src/main/java/dev/dsh/vscodemobile/CountingStream.java"
+if [ -f "$CS" ]; then
+  mkdir -p "$W/cs"
+  cp "$CS" "$W/cs/CountingStream.java"
+  cat > "$W/cs/CountingHarness.java" <<'JAVA'
+package dev.dsh.vscodemobile;
+
+import java.io.ByteArrayInputStream;
+import java.io.IOException;
+import java.io.InputStream;
+
+public class CountingHarness {
+    static int fails = 0;
+
+    static void check(String what, boolean cond) {
+        if (cond) {
+            System.out.println("ok    " + what);
+        } else {
+            System.out.println("FAIL  " + what);
+            fails++;
+        }
+    }
+
+    /** A stream that hands out `total` bytes in chunks of `chunk`, then EOF. */
+    static InputStream fixed(final long total, final int chunk) {
+        return new InputStream() {
+            long left = total;
+            public int read() {
+                if (left <= 0) return -1;
+                left--;
+                return 7;
+            }
+            public int read(byte[] b, int off, int len) {
+                if (left <= 0) return -1;
+                int n = (int) Math.min(Math.min(len, chunk), left);
+                for (int i = 0; i < n; i++) b[off + i] = 7;
+                left -= n;
+                return n;
+            }
+            public long skip(long n) {
+                long s = Math.min(n, left);
+                left -= s;
+                return s;
+            }
+        };
+    }
+
+    public static void main(String[] a) throws IOException {
+        // 200 MB in 8 KB reads, reporting every 64 MB: 64, 128, 192 -> three reports.
+        final long[] seen = new long[8];
+        final int[] n = new int[1];
+        CountingStream cs = new CountingStream(fixed(200L * 1024 * 1024, 8192),
+                64L * 1024 * 1024, new CountingStream.Progress() {
+                    public void onProgress(long bytes) {
+                        if (n[0] < seen.length) seen[n[0]] = bytes;
+                        n[0]++;
+                    }
+                });
+        byte[] buf = new byte[8192];
+        long total = 0;
+        int r;
+        while ((r = cs.read(buf, 0, buf.length)) != -1) {
+            total += r;
+        }
+        check("CountedStream read all 200 MB", total == 200L * 1024 * 1024);
+        check("count matches bytes delivered", cs.count() == total);
+        check("three progress reports fired", n[0] == 3);
+        check("first report at 64 MB", seen[0] == 64L * 1024 * 1024);
+        check("second report at 128 MB", seen[1] == 128L * 1024 * 1024);
+        check("third report at 192 MB", seen[2] == 192L * 1024 * 1024);
+
+        // Single-byte path must count too, and must not fire on EOF.
+        CountingStream one = new CountingStream(fixed(10, 1), 4, null);
+        for (int i = 0; i < 20; i++) {
+            one.read();
+        }
+        check("single-byte reads counted once each, EOF not counted", one.count() == 10);
+
+        // A read straddling the threshold must report once, not once per step.
+        final int[] straddles = new int[1];
+        CountingStream big = new CountingStream(fixed(300, 300),
+                64, new CountingStream.Progress() {
+                    public void onProgress(long b) {
+                        straddles[0]++;
+                    }
+                });
+        big.read(new byte[300], 0, 300);
+        check("one large read reports once", straddles[0] == 1);
+
+        // skip() counts as delivered bytes: tar skips padding this way.
+        CountingStream sk = new CountingStream(fixed(1000, 10), 0, null);
+        long s1 = sk.skip(400);
+        check("skip counted", s1 == 400 && sk.count() == 400);
+
+        if (fails > 0) {
+            System.exit(1);
+        }
+    }
+}
+JAVA
+  javac -encoding UTF-8 -d "$W/csout" "$W/cs/CountingStream.java" "$W/cs/CountingHarness.java" 2>/dev/null \
+    && java -cp "$W/csout" dev.dsh.vscodemobile.CountingHarness \
+    && ok "CountingStream progress logic" \
+    || bad "CountingStream harness failed"
+else
+  bad "missing CountingStream.java"
+fi
+
 if [ "$FAIL" -eq 0 ]; then say "EXTRACT_OK"; else say "EXTRACT_FAILED"; exit 1; fi

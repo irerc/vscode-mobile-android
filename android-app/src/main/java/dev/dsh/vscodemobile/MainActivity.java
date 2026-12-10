@@ -1681,7 +1681,7 @@ public class MainActivity extends Activity {
                     runtimeError = "cannot create " + rootfs;
                     return false;
                 }
-                extractAsset("runtime/rootfs.tar.gz", rootfs);
+                extractAsset("runtime/rootfs.tar.gz", rootfs, "\u6b63\u5728\u89e3\u5305 Linux \u8fd0\u884c\u65f6");
                 // Deliberately not re-extracted on upgrade: the user's dotfiles,
                 // workspace and toolchains live inside this tree, so replacing it
                 // would throw their work away. Settings offers a deliberate wipe.
@@ -1700,7 +1700,7 @@ public class MainActivity extends Activity {
                     runtimeError = "cannot create " + opt;
                     return false;
                 }
-                extractAsset("runtime/vscode.tar.gz", opt);
+                extractAsset("runtime/vscode.tar.gz", opt, "\u6b63\u5728\u89e3\u5305 VS Code");
                 if (!writeMarker(codeMarker, stamp)) {
                     runtimeError = "cannot write marker";
                     return false;
@@ -1780,11 +1780,23 @@ public class MainActivity extends Activity {
         }
     }
 
-    private void extractAsset(String name, File dest) throws IOException {
-        InputStream in = getAssets().open(name);
+    private void extractAsset(String name, File dest, final String label) throws IOException {
+        InputStream raw = getAssets().open(name);
+        // Report at 64 MB intervals: often enough to show movement on a slow phone,
+        // rarely enough that the UI thread is not re-posted constantly during a
+        // multi-minute unpack.
+        CountingStream in = new CountingStream(raw, 64L * 1024 * 1024, new CountingStream.Progress() {
+            @Override
+            public void onProgress(long bytes) {
+                final long mb = bytes / (1024 * 1024);
+                Log.i(TAG, "unpack " + label + " " + mb + " MB");
+                uiStatus(label + "\u2026 \u5df2\u8bfb " + mb + " MB");
+            }
+        });
         try {
             TarGz.extract(in, dest);
         } finally {
+            Log.i(TAG, "unpack " + label + " done, " + (in.count() / (1024 * 1024)) + " MB");
             try {
                 in.close();
             } catch (Throwable ignored) {
