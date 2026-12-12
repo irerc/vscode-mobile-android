@@ -2,16 +2,16 @@
 
 把完整的桌面版 **VS Code** 装进一个安卓 APK：**即装即用，不依赖手机上的浏览器、不依赖容器、不需要联网**。
 
-[![Release](https://img.shields.io/badge/release-v1.0.14--l-blue)](https://github.com/irerc/vscode-mobile-android/releases/tag/v1.0.14-l)
+[![Release](https://img.shields.io/badge/release-v1.0.36--l-blue)](https://github.com/irerc/vscode-mobile-android/releases/tag/v1.0.36-l)
 [![VS Code](https://img.shields.io/badge/VS%20Code-1.144.0-007ACC)](https://code.visualstudio.com/)
 [![GeckoView](https://img.shields.io/badge/GeckoView-159-orange)](https://mozilla.github.io/geckoview/)
 [![Android](https://img.shields.io/badge/Android-8.0%2B%20(arm64)-green)]()
 
 ## 直接下载
 
-**vscode-mobile-L.apk** · 243,747,275 字节（约 232 MB） · MD5 `a0bd6a27a2a878bc7c0880784f461e28` · SHA-256 `367bcbe4961b7eee5f93bc174a6672310c989f115e6998872304dbd5a4228986`
+**vscode-mobile-1.0.36-l.apk** · 243,747,275 字节（约 232 MB） · MD5 `a0bd6a27a2a878bc7c0880784f461e28` · SHA-256 `367bcbe4961b7eee5f93bc174a6672310c989f115e6998872304dbd5a4228986`
 
-发布页：<https://github.com/irerc/vscode-mobile-android/releases/tag/v1.0.36-l>（资产 id 待上传后回填，`vscode-mobile-L.apk`，GitHub 侧回读的 sha256 为 `de60822e…`，与上表一致；标为 prerelease，因为「肉眼确认工作台渲染」仍待设备识屏可用时补证）。
+发布页：<https://github.com/irerc/vscode-mobile-android/releases/tag/v1.0.36-l>（资产 id 868608854，`vscode-mobile-1.0.36-l.apk`，GitHub 侧回读的 sha256 为 `de60822e…`，与上表一致；标为 prerelease，因为「肉眼确认工作台渲染」仍待设备识屏可用时补证）。
 
 本版在上一版基础上再修两处：新增 APK 与解包器的一键复核脚本（`tools/verify_apk.sh`、`tools/test_extract.sh`），并把 `SELFTEST` 日志探针与 `FLAG_KEEP_SCREEN_ON` 打进应用。累计修掉的真机崩溃链共五处，全部有 logcat 或本地复跑证据：dex 缺 Kotlin 运行时、库 `R$*` 常量类缺失、KMP metadata 空包导致 `androidx.collection.SimpleArrayMap` 不在 dex（`GeckoAppShell.<clinit>` 崩溃）、`TarGz` 把绝对软链误判为路径逃逸导致解包中止（`IOException: escape etc/alternatives/pager`）、`vscode.tar.gz` 缺 `@vscode/deviceid` 与 `@github/copilot-sdk`。详见 `docs/known-issues.md` 第 15–21 条。
 
