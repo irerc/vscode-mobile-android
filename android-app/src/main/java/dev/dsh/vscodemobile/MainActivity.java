@@ -1675,6 +1675,7 @@ public class MainActivity extends Activity {
         File proot = new File(getApplicationInfo().nativeLibraryDir, "libproot.so");
         File rootMarker = new File(rootfs, ".ok-rootfs");
         File codeMarker = new File(rootfs, ".ok-vscode");
+        File repairMarker = new File(rootfs, ".ok-userland");
         // The VS Code marker carries the versionCode that produced the tree. An
         // in-place upgrade therefore replaces the payload instead of silently
         // keeping the previous one - without this, a user who installs a newer APK
@@ -1682,7 +1683,12 @@ public class MainActivity extends Activity {
         // like it did nothing. Only the tree is replaced: extensions, settings and
         // the workspace all live under root/.vscode-server and root/workspace.
         String stamp = versionStamp();
-        if (rootMarker.isFile() && markerMatches(codeMarker, stamp) && proot.isFile()) {
+        // The fast path also requires a usable guest userland: a tree that carries
+        // both markers can still be missing /usr/bin/sh and friends (an install
+        // that was unpacked by an older, buggy build), and returning true there
+        // made the app start, fail every shell-out, and never repair itself.
+        if (rootMarker.isFile() && markerMatches(codeMarker, stamp) && proot.isFile()
+                && guestUserlandLooksComplete(rootfs)) {
             return true;
         }
         // A first launch unpacks about 1.6 GB. On a phone that is nearly full the
@@ -1724,6 +1730,33 @@ public class MainActivity extends Activity {
                 }
                 Log.i(TAG, "ensureRuntime: rootfs ok");
             }
+            // The rootfs above is extracted exactly once, on purpose: the user's
+            // dotfiles and toolchains live inside it and must survive upgrades.
+            // The cost of that rule showed up as a device that had installed an
+            // older build whose tree was missing chunks of the userland - there,
+            // /usr/bin/bash ran but /usr/bin/sh was a dangling symlink, so every
+            // shell-backed step died with `execve("/usr/bin/sh"): No such file or
+            // directory` (extension install, git, python3). A marker alone cannot
+            // see that, so probe the tree and, only when it is visibly broken,
+            // extract the archive *over* it. TarGz.extract never follows a symlink
+            // out of the destination and only touches paths the archive carries
+            // (./bin ./usr ./. ./root/.bashrc .profile bootstrap.sh), so a repair
+            // adds the missing userland without deleting user files.
+            if (rootfs.isDirectory() && !guestUserlandLooksComplete(rootfs)
+                    && !markerMatches(repairMarker, stamp)) {
+                Log.i(TAG, "ensureRuntime: repairing incomplete rootfs");
+                uiStatus("\u6B63\u5728\u4FEE\u590D Linux \u8FD0\u884C\u65F6\u2026");
+                extractAsset("runtime/rootfs.tar.gz", rootfs, "\u6B63\u5728\u4FEE\u590D Linux \u8FD0\u884C\u65F6");
+                // Only claim the repair once the probe agrees. A tree that is still
+                // broken after this attempt (say the extract was cut short by
+                // ENOSPC) must be retried on the next launch, not marked as fixed.
+                if (guestUserlandLooksComplete(rootfs)) {
+                    writeMarker(repairMarker, stamp);
+                    Log.i(TAG, "ensureRuntime: rootfs repair done");
+                } else {
+                    Log.w(TAG, "ensureRuntime: repair did not complete the userland");
+                }
+            }
             if (!markerMatches(codeMarker, stamp)) {
                 Log.i(TAG, "ensureRuntime: extracting vscode");
                 uiStatus("\u6B63\u5728\u89E3\u5305 VS Code\u2026");
@@ -1753,6 +1786,33 @@ public class MainActivity extends Activity {
             runtimeError = String.valueOf(t);
             return false;
         }
+    }
+
+    // Files that every working guest needs before anything else can run. They come
+    // from runtime/rootfs.tar.gz, which is otherwise never re-extracted, so this is
+    // the only way to notice that an install is missing them.
+    //
+    // File.exists() follows symlinks, which is the semantics wanted here: ./usr/bin/sh
+    // is a link to dash, and a link whose target is gone reports false. A tree where
+    // sh is dangling looks fine to every marker but makes proot die with
+    // `execve("/usr/bin/sh"): No such file or directory` on the first shell-out.
+    private static final String[] GUEST_REQUIRED = {
+            "bin/sh", "usr/bin/sh", "usr/bin/dash", "usr/bin/bash", "usr/bin/env",
+            "usr/bin/git", "usr/bin/python3", "usr/bin/perl", "usr/lib",
+            "etc/passwd", "etc/group",
+    };
+
+    private boolean guestUserlandLooksComplete(File rootfs) {
+        if (!rootfs.isDirectory()) {
+            return false;
+        }
+        for (String rel : GUEST_REQUIRED) {
+            if (!new File(rootfs, rel).exists()) {
+                Log.w(TAG, "guest userland missing: " + rel);
+                return false;
+            }
+        }
+        return true;
     }
 
     private String versionStamp() {

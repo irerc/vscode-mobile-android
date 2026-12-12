@@ -116,7 +116,7 @@ for k in "Ldev/dsh/vscodemobile/CountingStream" ; do
   fi
 done
 
-for k in "SELFTEST" "ok-rootfs" "ok-vscode" ; do
+for k in "SELFTEST" "ok-rootfs" "ok-vscode" "ok-userland" ; do
   if cat $DEXES | strings -a | grep -q -- "$k"; then
     ok "dex has marker '$k'"
   else
@@ -146,13 +146,23 @@ if [ -f "$TMP/assets/runtime/vscode.tar.gz" ]; then
            "vscode/node_modules/@vscode/deviceid/package.json" \
            "vscode/node_modules/@github/copilot-sdk/package.json" \
            "vscode/node_modules/node-pty/build/Release/pty.node" \
-           "vscode/out/vs/code/browser/workbench/workbench.js" ; do
+           "vscode/out/vs/code/browser/workbench/workbench.js" \
+           "vscode/out/nls/2c33b50b16c472efe58357d1d2a8a5414bc23fbf/1.144.0/zh-cn/nls.messages.js" ; do
     if printf '%s\n' "$listing" | grep -q -x "$p"; then
       ok "vscode tree has $p"
     else
       bad "vscode tree missing $p"
     fi
   done
+  # The zh table is only used when the server is told to fetch it from this tree;
+  # with the stock CDN base the client gets a 27686-entry array over a 25233-slot
+  # bundle and prints literal {0}/{1}/{2} in the UI.
+  if tar xzf "$TMP/assets/runtime/vscode.tar.gz" -O vscode/product.json \
+      | grep -q '"nlsCoreBaseUrl":"/stable-'; then
+    ok "product.json nlsCoreBaseUrl is local"
+  else
+    bad "product.json nlsCoreBaseUrl is not local"
+  fi
 fi
 
 if [ "$FAIL" -eq 0 ]; then

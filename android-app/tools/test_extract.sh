@@ -68,6 +68,31 @@ for f in usr/bin/gunzip usr/bin/gzip; do
   if [ -x "$W/h/$f" ]; then ok "$f is executable"; else bad "$f is not executable"; fi
 done
 
+# 3b2. MainActivity.guestUserlandLooksComplete() probes a fixed list of paths to
+#      decide whether an already-unpacked rootfs is usable, because the rootfs is
+#      extracted only once and an install made by an older build can be missing
+#      them. Every path in that list has to exist in the archive, or the probe
+#      reports a healthy tree as broken and re-extracts it on every launch.
+for f in bin/sh usr/bin/sh usr/bin/dash usr/bin/bash usr/bin/env usr/bin/git \
+         usr/bin/python3 usr/bin/perl usr/lib etc/passwd etc/group; do
+  if [ -e "$W/h/$f" ]; then ok "rootfs userland probe path $f exists"; else bad "rootfs userland probe path $f is missing"; fi
+done
+
+# 3b3. The repair path re-extracts the archive over the live tree instead of wiping
+#      it, so it must restore what is missing without deleting anything the archive
+#      does not carry (that is where the user's dotfiles, workspace and extensions
+#      live). Simulate the exact broken state seen on device: usr/bin/sh gone, plus
+#      a user file under root/ that must survive. Uses its own tree so the entry
+#      count pinned below still sees a clean extract.
+rm -rf "$W/h2"; mkdir -p "$W/h2"
+run "$RT/rootfs.tar.gz" "$W/h2" >/dev/null 2>&1
+rm -f "$W/h2/usr/bin/sh"
+printf 'keep me\n' > "$W/h2/root/.vscode-server-userfile"
+run "$RT/rootfs.tar.gz" "$W/h2" >/dev/null 2>&1
+if [ -e "$W/h2/usr/bin/sh" ]; then ok "repair re-extract restored usr/bin/sh"; else bad "repair did not restore usr/bin/sh"; fi
+if [ "$(cat "$W/h2/root/.vscode-server-userfile" 2>/dev/null)" = "keep me" ]; then ok "repair left the user file under root/ alone"; else bad "repair destroyed a user file"; fi
+rm -rf "$W/h2"
+
 # 3c. The VS Code tree ships its own node and the code-server wrapper; both must
 #     come out executable or the first launch cannot start the server at all.
 rm -rf "$W/v"; mkdir -p "$W/v"
@@ -90,7 +115,48 @@ fi
 #     than absorbed by the tolerance above. GNU tar reports one fewer for rootfs
 #     because it keeps the hardlink as a link, not a second file.
 if [ "$(find "$W/h" -mindepth 1 | wc -l)" -eq 7333 ]; then ok "rootfs entry count is 7333"; else bad "rootfs entry count drifted"; fi
-if [ "$(find "$W/v" -mindepth 1 | wc -l)" -eq 4713 ]; then ok "vscode entry count is 4713"; else bad "vscode entry count drifted"; fi
+if [ "$(find "$W/v" -mindepth 1 | wc -l)" -eq 4718 ]; then ok "vscode entry count is 4718"; else bad "vscode entry count drifted"; fi
+
+# 3e2. The zh-CN message table must ship inside the payload and be indexed for the
+#      1.144 key space. The server asks for it at
+#      out/nls/<commit>/<version>/<locale>/nls.messages.js once product.json's
+#      nlsCoreBaseUrl points at this tree; when that file is missing the server
+#      falls back to the language-pack path and the workbench renders literals like
+#      "重复的 {0}" because the pack's index space does not match the bundle's.
+NLSZH="$W/v/vscode/out/nls/2c33b50b16c472efe58357d1d2a8a5414bc23fbf/1.144.0/zh-cn/nls.messages.js"
+if [ -f "$NLSZH" ]; then
+  ok "zh-CN nls table is in the payload"
+  nlszh_count="$(python3 -c 'import json,sys
+s=open(sys.argv[1],encoding="utf-8").read()
+a=json.loads(s[s.find("["):s.rfind("]")+1])
+print(len(a))' "$NLSZH" 2>/dev/null)"
+  if [ "$nlszh_count" = "25233" ]; then ok "zh-CN nls table has 25233 entries"; else bad "zh-CN nls entry count is '$nlszh_count', want 25233"; fi
+  # One real placeholder message and one plain one, at the indices the workbench
+  # bundle actually passes; if these are wrong the UI shows {0}/{1}/{2} verbatim.
+  if python3 -c 'import json,sys
+s=open(sys.argv[1],encoding="utf-8").read()
+a=json.loads(s[s.find("["):s.rfind("]")+1])
+assert a[13396]=="下一提示", a[13396]
+assert a[14601]=="扩展 ‘{0}’ {1} 条目 ‘{2}’ 在扩展外部解析。", a[14601]
+' "$NLSZH"; then ok "zh-CN nls indices 13396/14601 are translated"; else bad "zh-CN nls index mismatch"; fi
+  # The index space has to be the 1.144 one *and* every slot has to keep the
+  # English slot's placeholder shape. A translation copied from another VS Code
+  # version can be in the right slot while carrying {1} where the bundle passes
+  # one argument, which renders as a stray literal; this compares token sets
+  # position by position against the shipped English table.
+  if python3 -c 'import json,re,sys
+s=open(sys.argv[1],encoding="utf-8").read()
+zh=json.loads(s[s.find("["):s.rfind("]")+1])
+en=json.load(open(sys.argv[2],encoding="utf-8"))
+assert len(zh)==len(en), (len(zh),len(en))
+ph=lambda x:frozenset(re.findall(r"\{\d+\}",x))
+bad=[i for i in range(len(en)) if ph(zh[i])!=ph(en[i])]
+assert not bad, (len(bad),bad[:5])
+' "$NLSZH" "$W/v/vscode/out/nls.messages.json"; then ok "zh-CN nls placeholder shape matches the English table slot by slot"; else bad "zh-CN nls placeholder shape drifted"; fi
+else
+  bad "zh-CN nls table is missing from the payload"
+fi
+if grep -q '"nlsCoreBaseUrl":"/stable-' "$W/v/vscode/product.json"; then ok "product.json points nlsCoreBaseUrl at the local tree"; else bad "product.json nlsCoreBaseUrl is not local"; fi
 
 # 3f. The integrated terminal is not simulated: it asks node-pty, a native module,
 #     for a real PTY. An ABI or glibc mismatch there makes the terminal panel fail

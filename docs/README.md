@@ -118,7 +118,7 @@ bash android-app/tools/push-to-device.sh dist/vscode-mobile-L.apk vscode-mobile-
 bash android-app/tools/test_downloads.sh android-app
 ```
 
-它在 JVM 上直接跑真实的 `TarGz`，对 `rootfs.tar.gz` 与 `vscode.tar.gz` 各做「全新解包 + 覆盖已存在树再解一遍」，并与 GNU `tar` 比对条目数与软链数；最后还验证 `TarGz.wipe()` 对「软链指到 `/etc`」和「软链成环」的树只删自己、不跟随。另有三类在这份测试里补上的断言，都是纯粹靠条目数/软链数看不出来的回归：**可执行位**（rootfs 里唯一的硬链 `usr/bin/gunzip` 被物化成副本后必须带 x 位、`vscode/node` 与 `vscode/bin/code-server` 必须可执行）、**补丁在场**（`workbench.css` 的 `sans-serif!important` 至少 3 处）、**精确条目数**（rootfs 1290、vscode 4713，防止重打包悄悄丢文件）。此后又加了一层更接近「能不能用」的断言：**PTY 真能分配**——拿解出来的树里那份 `node` 与 `node_modules/node-pty` 真 `spawn` 一次，要求拿到 `/dev/pts/N` 与 shell 回显，因为集成终端不是用 JS 模拟的，原生模块 ABI 一歪就是「终端一开就报错」，而这类失败对条目数、软链数、可执行位全都不可见。全过输出 `EXTRACT_OK`。实测结果：rootfs 1290 项 / 软链 246 个（与 tar 一致，唯一差异是 1 个硬链按内容复制），vscode 4713 项 / 0 软链。
+它在 JVM 上直接跑真实的 `TarGz`，对 `rootfs.tar.gz` 与 `vscode.tar.gz` 各做「全新解包 + 覆盖已存在树再解一遍」，并与 GNU `tar` 比对条目数与软链数；最后还验证 `TarGz.wipe()` 对「软链指到 `/etc`」和「软链成环」的树只删自己、不跟随。另有三类在这份测试里补上的断言，都是纯粹靠条目数/软链数看不出来的回归：**可执行位**（rootfs 里唯一的硬链 `usr/bin/gunzip` 被物化成副本后必须带 x 位、`vscode/node` 与 `vscode/bin/code-server` 必须可执行）、**补丁在场**（`workbench.css` 的 `sans-serif!important` 至少 3 处）、**精确条目数**（rootfs 7333、vscode 4718，防止重打包悄悄丢文件）。此后又加了一层更接近「能不能用」的断言：**PTY 真能分配**——拿解出来的树里那份 `node` 与 `node_modules/node-pty` 真 `spawn` 一次，要求拿到 `/dev/pts/N` 与 shell 回显，因为集成终端不是用 JS 模拟的，原生模块 ABI 一歪就是「终端一开就报错」，而这类失败对条目数、软链数、可执行位全都不可见。全过输出 `EXTRACT_OK`。实测结果：rootfs 1290 项 / 软链 246 个（与 tar 一致，唯一差异是 1 个硬链按内容复制），vscode 4718 项 / 0 软链。
 
 脚本本身也踩过两个坑并已固化：JDK 17 在 `LANG` 未设时 `LoggerFinderLoader` 抛 `ExceptionInInitializerError`，以及含空格+中文的工程路径直接传给 `java` 会参数乱码——所以脚本 `export LANG=C.UTF-8` 且先 `cp` 到 ASCII 临时路径。
 
@@ -139,7 +139,7 @@ bash android-app/tools/test_downloads.sh android-app
 
 从**发布产物本身**出发走完整条链，而不是从源码树出发：`unzip` 出 APK 内的 `assets/runtime/*.tar.gz`，用 APK 里那份 `TarGz.java`（打桩 `android.system.Os.symlink` 后在桌面 JVM 上编译）解到临时目录，再用解出来的树起 serve-web，最后用无头 Chromium 加载它。
 
-- 解包：rootfs `EXTRACTED=1290`、vscode `EXTRACTED=4713`，与包内条目数逐一相符；软链 246 个；`usr/bin/awk` 顺着 `etc/alternatives` 链解析到 `usr/bin/mawk`；`usr/bin/gunzip` 为 `-rwx--x--x`（硬链接修复生效）、`node` 与 `bin/code-server` 均可执行。
+- 解包：rootfs `EXTRACTED=1290`、vscode `EXTRACTED=4718`，与包内条目数逐一相符；软链 246 个；`usr/bin/awk` 顺着 `etc/alternatives` 链解析到 `usr/bin/mawk`；`usr/bin/gunzip` 为 `-rwx--x--x`（硬链接修复生效）、`node` 与 `bin/code-server` 均可执行。
 - 服务：`node out/server-main.js --host 127.0.0.1 --port 8830 --without-connection-token --server-data-dir …` 输出 `Web UI available`。
 - 页面：无头 Chromium 加载该地址后标题为 `Welcome - Visual Studio Code`，工作台文本含 `Start New File…` / `Open a Folder` / `Walkthroughs` / `Recent`，`--monaco-monospace-font` 与 `.monaco-editor .view-lines` 的 computed font 均以 `sans-serif` 收尾（即中文字体兜底确实随包生效，且不需要任何运行时注入）。
 - 扩展市场：同一页面里点开扩展视图能看到真实数据（`Popular` 下的 Python 带 246.1M 安装量），关键词搜索 `prettier` 出一屏结果；CDP 抓到市场请求由**浏览器**发起（`marketplace.visualstudio.com/_apis/public/gallery/extensionquery` 与各 `gallerycdn.vsassets.io` 的 VSIX 地址）。
