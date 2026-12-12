@@ -273,11 +273,17 @@ public class MainActivity extends Activity {
      * external files dir sits under Android/data, which file managers cannot reach
      * on Android 11+.
      */
-    private void mirrorLog(String name, String text, boolean append) {
+    // The mirror exists so a failure can be reported without any shell channel, which
+    // makes it the one component whose failure must never be silent: a refused storage
+    // permission turns every launch into "no file appeared" and that reads exactly like
+    // "never ran". So the failure is logged, remembered, and surfaced once on screen.
+    private boolean mirrorLog(String name, String text, boolean append) {
         try {
             File dir = downloadDir();
             if (dir == null) {
-                return;
+                mirrorFailed = true;
+                Log.w(TAG, "mirror " + name + ": no Download directory");
+                return false;
             }
             File out = new File(dir, name);
             if (append && out.length() > 512 * 1024) {
@@ -293,7 +299,23 @@ public class MainActivity extends Activity {
                 } catch (Throwable ignored) {
                 }
             }
-        } catch (Throwable ignored) {
+            if (mirrorFailed) {
+                // Recovered: stop re-asking for a permission that now works.
+                mirrorFailed = false;
+                try {
+                    prefs().edit().putBoolean("mirrorFailed", false).apply();
+                } catch (Throwable ignored) {
+                }
+            }
+            return true;
+        } catch (Throwable t) {
+            mirrorFailed = true;
+            Log.w(TAG, "mirror " + name + " failed: " + t);
+            try {
+                prefs().edit().putBoolean("mirrorFailed", true).apply();
+            } catch (Throwable ignored) {
+            }
+            return false;
         }
     }
 
@@ -752,7 +774,11 @@ public class MainActivity extends Activity {
                     == PackageManager.PERMISSION_GRANTED) {
                 return;
             }
-            if (prefs().getBoolean("askedStorage", false)) {
+            if (prefs().getBoolean("askedStorage", false)
+                    && !prefs().getBoolean("mirrorFailed", false)) {
+                // Already asked and the mirror worked: do not nag.
+                // If the mirror failed, ask again - a silent evidence channel is worth
+                // one dialog per launch until it works.
                 return;
             }
             prefs().edit().putBoolean("askedStorage", true).apply();
@@ -1404,7 +1430,12 @@ public class MainActivity extends Activity {
                         }
                     }
                 }
-                mirrorLog("vscode-mobile-selftest.txt", report, false);
+                if (!mirrorLog("vscode-mobile-selftest.txt", report, false)) {
+                    // Not fatal, but it is the difference between "the report is in
+                    // Download" and "there is no report anywhere", so say it plainly.
+                    uiStatus("\u81ea\u68c0\u5df2\u5b8c\u6210\uff0c\u4f46\u65e5\u5fd7\u65e0\u6cd5\u5199\u5165 Download"
+                            + "\uff08\u7f3a\u5b58\u50a8\u6743\u9650\uff09");
+                }
                 try {
                     done.createNewFile();
                 } catch (Throwable ignored) {
@@ -1635,6 +1666,8 @@ public class MainActivity extends Activity {
     }
 
     private volatile String runtimeError = "";
+
+    private volatile boolean mirrorFailed = false;
 
     private boolean ensureRuntime() {
         File files = getFilesDir();
