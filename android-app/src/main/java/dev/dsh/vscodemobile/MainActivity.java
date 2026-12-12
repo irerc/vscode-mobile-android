@@ -1675,7 +1675,6 @@ public class MainActivity extends Activity {
         File proot = new File(getApplicationInfo().nativeLibraryDir, "libproot.so");
         File rootMarker = new File(rootfs, ".ok-rootfs");
         File codeMarker = new File(rootfs, ".ok-vscode");
-        File repairMarker = new File(rootfs, ".ok-userland");
         // The VS Code marker carries the versionCode that produced the tree. An
         // in-place upgrade therefore replaces the payload instead of silently
         // keeping the previous one - without this, a user who installs a newer APK
@@ -1742,19 +1741,21 @@ public class MainActivity extends Activity {
             // out of the destination and only touches paths the archive carries
             // (./bin ./usr ./. ./root/.bashrc .profile bootstrap.sh), so a repair
             // adds the missing userland without deleting user files.
-            if (rootfs.isDirectory() && !guestUserlandLooksComplete(rootfs)
-                    && !markerMatches(repairMarker, stamp)) {
+            // No marker gate here: the probe is authoritative, and reaching this
+            // point already means the fast path declined. Once a repair succeeds
+            // the probe passes and the fast path returns before this runs again;
+            // if the extract itself is cut short, retrying on the next launch is
+            // exactly what should happen.
+            if (rootfs.isDirectory() && !guestUserlandLooksComplete(rootfs)) {
                 Log.i(TAG, "ensureRuntime: repairing incomplete rootfs");
                 uiStatus("\u6B63\u5728\u4FEE\u590D Linux \u8FD0\u884C\u65F6\u2026");
                 extractAsset("runtime/rootfs.tar.gz", rootfs, "\u6B63\u5728\u4FEE\u590D Linux \u8FD0\u884C\u65F6");
-                // Only claim the repair once the probe agrees. A tree that is still
-                // broken after this attempt (say the extract was cut short by
-                // ENOSPC) must be retried on the next launch, not marked as fixed.
                 if (guestUserlandLooksComplete(rootfs)) {
-                    writeMarker(repairMarker, stamp);
                     Log.i(TAG, "ensureRuntime: rootfs repair done");
                 } else {
+                    // Say so instead of pretending: the next launch probes again.
                     Log.w(TAG, "ensureRuntime: repair did not complete the userland");
+                    writeLog("WARN rootfs repair incomplete; will retry on next start\n");
                 }
             }
             if (!markerMatches(codeMarker, stamp)) {

@@ -116,7 +116,7 @@ for k in "Ldev/dsh/vscodemobile/CountingStream" ; do
   fi
 done
 
-for k in "SELFTEST" "ok-rootfs" "ok-vscode" "ok-userland" ; do
+for k in "SELFTEST" "ok-rootfs" "ok-vscode" "repairing incomplete rootfs" ; do
   if cat $DEXES | strings -a | grep -q -- "$k"; then
     ok "dex has marker '$k'"
   else
